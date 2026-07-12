@@ -1,0 +1,9 @@
+.env
+__pycache__/
+*.pyc
+routing_model/*
+!routing_model/.gitkeep
+!routing_model/README.md
+*.pt
+*.bin
+.DS_Store

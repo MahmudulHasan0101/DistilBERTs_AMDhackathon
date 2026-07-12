@@ -1,0 +1,61 @@
+name: Build and push router images
+
+# Manual trigger from the Actions tab, or automatically on push to main.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false   # one variant failing shouldn't cancel the other 7
+      matrix:
+        variant:
+          - v1_prior_pool
+          - v2_length
+          - v3_domain_rules
+          - v4_knn_anchor
+          - v5_ensemble_majority
+          - v6_contrarian
+          - v7_random_control
+          - v8_conservative_rules
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pulls just this job's variant's model files from Hugging Face Hub
+      # straight into routing_model/, so the Dockerfile's existing
+      # `COPY routing_model/ ./routing_model/` picks them up unchanged.
+      - name: Fetch ${{ matrix.variant }} model weights
+        env:
+          HF_REPO_ID: HungryLittle/router-variants
+        run: |
+          pip install -q huggingface_hub
+          python3 - <<'PY'
+          import os, shutil
+          from huggingface_hub import snapshot_download
+
+          variant = "${{ matrix.variant }}"
+          repo_id = os.environ["HF_REPO_ID"]
+
+          local = snapshot_download(repo_id=repo_id, allow_patterns=f"{variant}/*")
+          src = os.path.join(local, variant)
+          os.makedirs("routing_model", exist_ok=True)
+          for f in os.listdir(src):
+              shutil.copy(os.path.join(src, f), "routing_model/")
+          print("routing_model/ now contains:", os.listdir("routing_model"))
+          PY
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push ${{ matrix.variant }}
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/router-agent:${{ matrix.variant }}
